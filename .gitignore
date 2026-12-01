@@ -1,12 +1,7 @@
-# Python-generated files
-__pycache__/
-*.py[oc]
-build/
-dist/
-wheels/
-*.egg-info
+# Rust & Tauri
+target/
+src-tauri/gen/
 
-# Virtual environments
-.venv
-
-pdf-merger_*
+# OS files
+.DS_Store
+Thumbs.db

@@ -1,0 +1,21 @@
+[package]
+name = "pdf-merger"
+version = "1.0.0"
+description = "Order and merge PDF files with drag-and-drop"
+authors = ["Naseem A P"]
+edition = "2021"
+
+[lib]
+name = "pdf_merger_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+pdf-core = { path = "../crates/pdf-core" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tauri = { version = "2", features = [] }
+tauri-plugin-dialog = "2"
+
