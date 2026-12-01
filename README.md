@@ -16,7 +16,7 @@ A lightweight, cross-platform desktop app for ordering and merging PDF files, bu
 ## Installation (Ubuntu)
 
 ```bash
-sudo apt install "./PDF Merger_1.0.0_amd64.deb"
+sudo apt install "./PDF Merger_1.0_amd64.deb"
 ```
 
 > **Note:** Use `sudo apt install ./<file>.deb` rather than `dpkg -i` so system libraries (such as WebKitGTK) are resolved automatically if missing.
@@ -26,7 +26,7 @@ sudo apt install "./PDF Merger_1.0.0_amd64.deb"
 [`.github/workflows/release.yml`](.github/workflows/release.yml) automatically:
 
 1. Runs `cargo test -p pdf-core`
-2. Builds installers when you push a `v*` tag (e.g., `git tag v1.0.0 && git push --tags`) or trigger `workflow_dispatch`:
+2. Builds installers when you push a `v*` tag (e.g., `git tag v1.0 && git push --tags`) or trigger `workflow_dispatch`:
    - **Ubuntu**: `.deb`
    - **Windows**: `.exe` (NSIS) & `.msi`
    - **macOS**: `.dmg`
