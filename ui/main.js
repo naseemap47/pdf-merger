@@ -1,22 +1,39 @@
+import * as pdfjsLib from "./vendor/pdf.min.mjs";
+
+pdfjsLib.GlobalWorkerOptions.workerSrc = "./vendor/pdf.worker.min.mjs";
+
 const { invoke } = window.__TAURI__.core;
 const { open, save, message } = window.__TAURI__.dialog;
 const { getCurrentWebview } = window.__TAURI__.webview;
 
 const state = {
-  files: [],
+  files: [], // { path, pageCount }
   selectedIndex: -1,
-  dragIndex: null,
+  dragSrcIndex: null,
+  dragOverIndex: null,
+  pdfDoc: null,
+  currentPage: 1,
+  zoom: 1.0,
+  renderTask: null,
 };
 
 const listEl = document.getElementById("pdf-list");
 const emptyEl = document.getElementById("empty-state");
 const dropZoneEl = document.getElementById("drop-zone");
 const statusEl = document.getElementById("status");
-const btnUp = document.getElementById("btn-up");
-const btnDown = document.getElementById("btn-down");
 const btnAdd = document.getElementById("btn-add");
-const btnRemove = document.getElementById("btn-remove");
+const btnClear = document.getElementById("btn-clear");
 const btnMerge = document.getElementById("btn-merge");
+
+const previewTitleEl = document.getElementById("preview-title");
+const previewEmptyEl = document.getElementById("preview-empty");
+const canvasEl = document.getElementById("pdf-canvas");
+const btnPrevPage = document.getElementById("btn-prev-page");
+const btnNextPage = document.getElementById("btn-next-page");
+const pageIndicatorEl = document.getElementById("page-indicator");
+const btnZoomOut = document.getElementById("btn-zoom-out");
+const btnZoomIn = document.getElementById("btn-zoom-in");
+const zoomIndicatorEl = document.getElementById("zoom-indicator");
 
 function basename(filePath) {
   const parts = filePath.split(/[/\\]/);
@@ -38,53 +55,225 @@ function moveItem(from, to) {
   ) {
     return;
   }
+  const selectedPath =
+    state.selectedIndex >= 0 ? state.files[state.selectedIndex]?.path : null;
   const [item] = state.files.splice(from, 1);
   state.files.splice(to, 0, item);
-  state.selectedIndex = to;
-  render();
+  if (selectedPath) {
+    state.selectedIndex = state.files.findIndex((f) => f.path === selectedPath);
+  }
+  renderList();
 }
 
-function render() {
+function updatePreviewControls() {
+  const doc = state.pdfDoc;
+  if (!doc) {
+    btnPrevPage.disabled = true;
+    btnNextPage.disabled = true;
+    btnZoomOut.disabled = true;
+    btnZoomIn.disabled = true;
+    pageIndicatorEl.textContent = "— / —";
+    zoomIndicatorEl.textContent = "100%";
+    return;
+  }
+  btnPrevPage.disabled = state.currentPage <= 1;
+  btnNextPage.disabled = state.currentPage >= doc.numPages;
+  btnZoomOut.disabled = state.zoom <= 0.5;
+  btnZoomIn.disabled = state.zoom >= 2.5;
+  pageIndicatorEl.textContent = `${state.currentPage} / ${doc.numPages}`;
+  zoomIndicatorEl.textContent = `${Math.round(state.zoom * 100)}%`;
+}
+
+async function renderCurrentPage() {
+  if (!state.pdfDoc) return;
+  if (state.renderTask) {
+    try {
+      state.renderTask.cancel();
+    } catch (_) {}
+  }
+
+  const page = await state.pdfDoc.getPage(state.currentPage);
+  const dpr = window.devicePixelRatio || 1;
+  const viewport = page.getViewport({ scale: 1.2 * state.zoom });
+
+  canvasEl.width = Math.floor(viewport.width * dpr);
+  canvasEl.height = Math.floor(viewport.height * dpr);
+  canvasEl.style.width = `${Math.floor(viewport.width)}px`;
+  canvasEl.style.height = `${Math.floor(viewport.height)}px`;
+
+  const ctx = canvasEl.getContext("2d");
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+  const task = page.render({ canvasContext: ctx, viewport });
+  state.renderTask = task;
+  try {
+    await task.promise;
+  } catch (err) {
+    if (err?.name !== "RenderingCancelledException") {
+      console.error("PDF render error:", err);
+    }
+  }
+  updatePreviewControls();
+}
+
+async function loadPreview(index) {
+  if (index < 0 || index >= state.files.length) {
+    state.pdfDoc = null;
+    previewTitleEl.textContent = "No file selected";
+    previewEmptyEl.classList.remove("hidden");
+    canvasEl.classList.add("hidden");
+    updatePreviewControls();
+    return;
+  }
+
+  const entry = state.files[index];
+  previewTitleEl.textContent = `Loading ${basename(entry.path)}…`;
+  try {
+    const bytes = await invoke("read_pdf_bytes", { path: entry.path });
+    const data = new Uint8Array(bytes);
+    const doc = await pdfjsLib.getDocument({ data }).promise;
+    entry.pageCount = doc.numPages;
+    state.pdfDoc = doc;
+    state.currentPage = 1;
+    previewTitleEl.textContent = basename(entry.path);
+    previewEmptyEl.classList.add("hidden");
+    canvasEl.classList.remove("hidden");
+    renderList();
+    await renderCurrentPage();
+  } catch (err) {
+    state.pdfDoc = null;
+    previewTitleEl.textContent = `Cannot preview ${basename(entry.path)}`;
+    previewEmptyEl.classList.remove("hidden");
+    previewEmptyEl.innerHTML = `<p>Failed to preview PDF: ${err}</p>`;
+    canvasEl.classList.add("hidden");
+    updatePreviewControls();
+  }
+}
+
+function selectFile(index) {
+  if (index === state.selectedIndex && state.pdfDoc) return;
+  state.selectedIndex = index;
+  renderList();
+  loadPreview(index);
+}
+
+function removeAt(index) {
+  if (index < 0 || index >= state.files.length) return;
+  const wasSelected = index === state.selectedIndex;
+  state.files.splice(index, 1);
+
+  if (state.files.length === 0) {
+    state.selectedIndex = -1;
+    loadPreview(-1);
+  } else if (wasSelected) {
+    state.selectedIndex = Math.min(index, state.files.length - 1);
+    loadPreview(state.selectedIndex);
+  } else if (index < state.selectedIndex) {
+    state.selectedIndex -= 1;
+  }
+  renderList();
+}
+
+function renderList() {
   listEl.innerHTML = "";
   emptyEl.classList.toggle("hidden", state.files.length > 0);
 
-  state.files.forEach((filePath, index) => {
+  state.files.forEach((entry, index) => {
     const li = document.createElement("li");
     li.className = "pdf-item" + (index === state.selectedIndex ? " selected" : "");
-    li.draggable = true;
-    li.title = filePath;
+    if (index === state.dragOverIndex && state.dragSrcIndex !== null && index !== state.dragSrcIndex) {
+      li.classList.add("drop-target");
+    }
+    li.title = entry.path;
 
-    const idxSpan = document.createElement("span");
-    idxSpan.className = "index";
-    idxSpan.textContent = `${index + 1}.`;
+    const handle = document.createElement("span");
+    handle.className = "drag-handle";
+    handle.textContent = "⋮⋮";
 
-    const nameSpan = document.createElement("span");
-    nameSpan.className = "name";
-    nameSpan.textContent = basename(filePath);
+    const badge = document.createElement("span");
+    badge.className = "order-badge";
+    badge.textContent = String(index + 1);
 
-    li.append(idxSpan, nameSpan);
+    const meta = document.createElement("div");
+    meta.className = "file-meta";
 
-    li.addEventListener("click", () => {
-      state.selectedIndex = index;
-      render();
+    const nameEl = document.createElement("div");
+    nameEl.className = "file-name";
+    nameEl.textContent = basename(entry.path);
+
+    const pagesEl = document.createElement("div");
+    pagesEl.className = "file-pages";
+    pagesEl.textContent =
+      entry.pageCount != null
+        ? `${entry.pageCount} page${entry.pageCount === 1 ? "" : "s"}`
+        : "Click to preview";
+
+    meta.append(nameEl, pagesEl);
+
+    const removeBtn = document.createElement("button");
+    removeBtn.className = "remove-btn";
+    removeBtn.type = "button";
+    removeBtn.title = "Remove";
+    removeBtn.textContent = "✕";
+    removeBtn.addEventListener("pointerdown", (e) => e.stopPropagation());
+    removeBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      removeAt(index);
     });
 
-    li.addEventListener("dragstart", (e) => {
-      state.dragIndex = index;
-      state.selectedIndex = index;
-      e.dataTransfer.effectAllowed = "move";
-    });
+    li.append(handle, badge, meta, removeBtn);
 
-    li.addEventListener("dragover", (e) => {
-      e.preventDefault();
-      if (state.dragIndex !== null && state.dragIndex !== index) {
-        moveItem(state.dragIndex, index);
-        state.dragIndex = index;
-      }
-    });
+    // Mouse pointer drag-to-reorder + click-to-preview
+    li.addEventListener("pointerdown", (e) => {
+      if (e.button !== 0) return;
+      const startY = e.clientY;
+      let dragging = false;
+      state.dragSrcIndex = index;
+      state.dragOverIndex = index;
 
-    li.addEventListener("dragend", () => {
-      state.dragIndex = null;
+      const onMove = (moveEvent) => {
+        if (!dragging && Math.abs(moveEvent.clientY - startY) > 5) {
+          dragging = true;
+          li.classList.add("dragging");
+        }
+        if (!dragging) return;
+
+        const items = Array.from(listEl.children);
+        let targetIndex = state.dragSrcIndex;
+        for (let i = 0; i < items.length; i++) {
+          const rect = items[i].getBoundingClientRect();
+          if (moveEvent.clientY >= rect.top && moveEvent.clientY <= rect.bottom) {
+            targetIndex = i;
+            break;
+          }
+        }
+        if (targetIndex !== state.dragOverIndex) {
+          state.dragOverIndex = targetIndex;
+          items.forEach((el, i) =>
+            el.classList.toggle("drop-target", i === targetIndex && i !== state.dragSrcIndex)
+          );
+        }
+      };
+
+      const onUp = () => {
+        window.removeEventListener("pointermove", onMove);
+        window.removeEventListener("pointerup", onUp);
+        li.classList.remove("dragging");
+
+        const src = state.dragSrcIndex;
+        const dst = state.dragOverIndex;
+        state.dragSrcIndex = null;
+        state.dragOverIndex = null;
+
+        if (dragging && src !== null && dst !== null && src !== dst) {
+          moveItem(src, dst);
+        } else {
+          selectFile(index);
+        }
+      };
+
+      window.addEventListener("pointermove", onMove);
+      window.addEventListener("pointerup", onUp);
     });
 
     listEl.appendChild(li);
@@ -92,82 +281,97 @@ function render() {
 
   const count = state.files.length;
   if (count === 0) {
-    statusEl.textContent = "No PDFs added. Click '+ Add' or drop files above.";
+    statusEl.textContent = "No PDFs added.";
   } else if (count === 1) {
     statusEl.textContent = "1 PDF selected. Add at least 1 more to merge.";
   } else {
     statusEl.textContent = `${count} PDFs ready to merge.`;
   }
 
-  const hasSel = state.selectedIndex >= 0 && state.selectedIndex < count;
-  btnUp.disabled = !hasSel || state.selectedIndex === 0;
-  btnDown.disabled = !hasSel || state.selectedIndex >= count - 1;
-  btnRemove.disabled = !hasSel;
+  btnClear.disabled = count === 0;
   btnMerge.disabled = count < 2;
 }
 
-btnUp.addEventListener("click", () => {
-  moveItem(state.selectedIndex, state.selectedIndex - 1);
-});
+function addPaths(paths) {
+  const valid = paths.filter((p) => p.toLowerCase().endsWith(".pdf"));
+  if (valid.length === 0) return;
 
-btnDown.addEventListener("click", () => {
-  moveItem(state.selectedIndex, state.selectedIndex + 1);
-});
-
-btnRemove.addEventListener("click", () => {
-  if (state.selectedIndex < 0 || state.selectedIndex >= state.files.length) return;
-  state.files.splice(state.selectedIndex, 1);
-  if (state.files.length === 0) {
-    state.selectedIndex = -1;
-  } else if (state.selectedIndex >= state.files.length) {
-    state.selectedIndex = state.files.length - 1;
+  const firstNewIndex = state.files.length;
+  for (const p of valid) {
+    state.files.push({ path: p, pageCount: null });
   }
-  render();
-});
+  if (state.selectedIndex === -1) {
+    state.selectedIndex = firstNewIndex;
+    renderList();
+    loadPreview(firstNewIndex);
+  } else {
+    renderList();
+  }
+}
 
 btnAdd.addEventListener("click", async () => {
-  const defaultPath = state.files.length > 0 ? dirname(state.files[0]) : undefined;
+  const defaultPath =
+    state.files.length > 0 ? dirname(state.files[0].path) : undefined;
   const selected = await open({
     multiple: true,
     defaultPath,
     filters: [{ name: "PDF Files", extensions: ["pdf"] }],
   });
   if (!selected) return;
-  const paths = Array.isArray(selected) ? selected : [selected];
-  for (const p of paths) {
-    if (p.toLowerCase().endsWith(".pdf")) {
-      state.files.push(p);
-    }
+  addPaths(Array.isArray(selected) ? selected : [selected]);
+});
+
+btnClear.addEventListener("click", () => {
+  state.files = [];
+  state.selectedIndex = -1;
+  renderList();
+  loadPreview(-1);
+});
+
+btnPrevPage.addEventListener("click", () => {
+  if (state.pdfDoc && state.currentPage > 1) {
+    state.currentPage -= 1;
+    renderCurrentPage();
   }
-  if (state.selectedIndex === -1 && state.files.length > 0) {
-    state.selectedIndex = 0;
+});
+
+btnNextPage.addEventListener("click", () => {
+  if (state.pdfDoc && state.currentPage < state.pdfDoc.numPages) {
+    state.currentPage += 1;
+    renderCurrentPage();
   }
-  render();
+});
+
+btnZoomOut.addEventListener("click", () => {
+  if (state.zoom > 0.5) {
+    state.zoom = Math.max(0.5, +(state.zoom - 0.2).toFixed(2));
+    renderCurrentPage();
+  }
+});
+
+btnZoomIn.addEventListener("click", () => {
+  if (state.zoom < 2.5) {
+    state.zoom = Math.min(2.5, +(state.zoom + 0.2).toFixed(2));
+    renderCurrentPage();
+  }
 });
 
 btnMerge.addEventListener("click", async () => {
-  if (state.files.length < 2) {
-    await message("Please select at least 2 PDFs to merge.", {
-      title: "Not Enough Files",
-      kind: "warning",
-    });
-    return;
-  }
+  if (state.files.length < 2) return;
 
-  const dir = dirname(state.files[0]);
+  const dir = dirname(state.files[0].path);
   const defaultPath = dir ? `${dir}/merged.pdf` : "merged.pdf";
   const outPath = await save({
     defaultPath,
     filters: [{ name: "PDF Files", extensions: ["pdf"] }],
   });
-
   if (!outPath) return;
 
   btnMerge.disabled = true;
   statusEl.textContent = "Merging PDFs…";
   try {
     await invoke("merge_pdfs", {
-      files: state.files,
+      files: state.files.map((f) => f.path),
       outputPath: outPath,
     });
     await message(`Saved merged PDF to:\n${outPath}`, {
@@ -180,33 +384,34 @@ btnMerge.addEventListener("click", async () => {
       title: "Error",
       kind: "error",
     });
-    render();
+    renderList();
   } finally {
     btnMerge.disabled = state.files.length < 2;
   }
 });
 
 document.addEventListener("keydown", (e) => {
-  if (e.key === "Delete") {
-    btnRemove.click();
-  } else if (e.altKey && e.key === "ArrowUp") {
-    btnUp.click();
-  } else if (e.altKey && e.key === "ArrowDown") {
-    btnDown.click();
+  if (e.key === "Delete" && state.selectedIndex >= 0) {
+    removeAt(state.selectedIndex);
   }
 });
 
 async function init() {
   try {
     const initial = await invoke("get_initial_files");
-    state.files = initial;
+    state.files = initial.map((path) => ({ path, pageCount: null }));
     if (state.files.length > 0) {
       state.selectedIndex = 0;
+      renderList();
+      await loadPreview(0);
+    } else {
+      renderList();
+      updatePreviewControls();
     }
   } catch (err) {
     console.error("Failed to load initial files:", err);
+    renderList();
   }
-  render();
 
   try {
     await getCurrentWebview().onDragDropEvent((event) => {
@@ -214,14 +419,7 @@ async function init() {
         dropZoneEl.classList.add("drag-over");
       } else if (event.payload.type === "drop") {
         dropZoneEl.classList.remove("drag-over");
-        const dropped = (event.payload.paths || []).filter((p) =>
-          p.toLowerCase().endsWith(".pdf")
-        );
-        if (dropped.length > 0) {
-          state.files.push(...dropped);
-          if (state.selectedIndex === -1) state.selectedIndex = 0;
-          render();
-        }
+        addPaths(event.payload.paths || []);
       } else {
         dropZoneEl.classList.remove("drag-over");
       }
@@ -232,4 +430,3 @@ async function init() {
 }
 
 init();
-
