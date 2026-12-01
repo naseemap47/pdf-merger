@@ -3,39 +3,65 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Order &amp; Merge PDFs</title>
+    <title>PDF Merger</title>
     <link rel="stylesheet" href="styles.css" />
   </head>
   <body>
-    <main class="app">
-      <header class="header">
-        <h1>Order &amp; Merge PDFs</h1>
-        <p class="subtitle">Drag items or use buttons to set order (top to bottom)</p>
-      </header>
+    <div class="layout">
+      <!-- Left Pane: PDF Queue & Controls -->
+      <aside class="sidebar">
+        <header class="sidebar-header">
+          <div>
+            <h1>PDF Merger</h1>
+            <p class="subtitle">Drag rows to reorder · Click to preview</p>
+          </div>
+          <div class="header-actions">
+            <button id="btn-add" class="btn btn-secondary" type="button" title="Add PDF files">+ Add</button>
+            <button id="btn-clear" class="btn btn-ghost" type="button" title="Clear all files">Clear</button>
+          </div>
+        </header>
 
-      <section id="drop-zone" class="list-container" aria-label="PDF file list">
-        <ul id="pdf-list" class="pdf-list"></ul>
-        <div id="empty-state" class="empty-state">
-          <p>No PDFs added yet.</p>
-          <p class="hint">Click <strong>+ Add</strong> or drag PDF files here.</p>
+        <section id="drop-zone" class="list-container" aria-label="PDF queue">
+          <ul id="pdf-list" class="pdf-list"></ul>
+          <div id="empty-state" class="empty-state">
+            <div class="empty-icon">📄</div>
+            <p class="empty-title">Drop PDF files here</p>
+            <p class="empty-hint">or click <strong>+ Add</strong> to choose files</p>
+          </div>
+        </section>
+
+        <footer class="sidebar-footer">
+          <p id="status" class="status">No PDFs added.</p>
+          <button id="btn-merge" class="btn btn-primary" type="button">
+            Merge &amp; Save PDF
+          </button>
+        </footer>
+      </aside>
+
+      <!-- Right Pane: Live PDF Preview -->
+      <section class="preview-pane" aria-label="PDF preview">
+        <div class="preview-toolbar">
+          <span id="preview-title" class="preview-title">No file selected</span>
+          <div class="preview-controls">
+            <button id="btn-prev-page" class="btn btn-icon" type="button" title="Previous page" disabled>◀</button>
+            <span id="page-indicator" class="page-indicator">— / —</span>
+            <button id="btn-next-page" class="btn btn-icon" type="button" title="Next page" disabled>▶</button>
+            <span class="divider"></span>
+            <button id="btn-zoom-out" class="btn btn-icon" type="button" title="Zoom out" disabled>−</button>
+            <span id="zoom-indicator" class="zoom-indicator">100%</span>
+            <button id="btn-zoom-in" class="btn btn-icon" type="button" title="Zoom in" disabled>+</button>
+          </div>
+        </div>
+
+        <div id="preview-viewport" class="preview-viewport">
+          <div id="preview-empty" class="preview-empty">
+            <p>Select a PDF on the left to preview its pages</p>
+          </div>
+          <canvas id="pdf-canvas" class="pdf-canvas hidden"></canvas>
         </div>
       </section>
+    </div>
 
-      <div class="toolbar">
-        <button id="btn-up" type="button" title="Move selected item up">▲ Up</button>
-        <button id="btn-down" type="button" title="Move selected item down">▼ Down</button>
-        <button id="btn-add" type="button" title="Add PDF files">+ Add</button>
-        <button id="btn-remove" type="button" title="Remove selected item">✖ Remove</button>
-      </div>
-
-      <p id="status" class="status">Loading…</p>
-
-      <button id="btn-merge" class="merge-btn" type="button">
-        Merge &amp; Save PDF
-      </button>
-    </main>
-
-    <script src="main.js"></script>
+    <script type="module" src="main.js"></script>
   </body>
 </html>
-
