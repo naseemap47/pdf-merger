@@ -1,6 +1,7 @@
 # Rust & Tauri
 target/
 src-tauri/gen/
+nautilus-ext/*.so
 
 # OS files
 .DS_Store

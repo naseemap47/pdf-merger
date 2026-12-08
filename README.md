@@ -9,14 +9,15 @@ A lightweight, cross-platform desktop app for ordering and merging PDF files, bu
 - **File drop support**: Drop PDF files directly into the window or add them with **+ Add**
 - **Keyboard shortcuts**: `Delete` to remove the selected PDF
 - **File manager integration**:
-  - **Ubuntu / macOS**: Registers as a `.pdf` handler (**Open With → PDF Merger**)
+  - **Ubuntu (Nautilus)**: Native C extension (`libpdf_merger_nautilus.so`, zero Python) adds **Merge PDFs...** to the right-click menu
+  - **macOS**: Registers as a `.pdf` handler (**Open With → PDF Merger**)
   - **Windows (Explorer)**: NSIS installer adds **Merge PDFs...** to `.pdf` right-click menus
 - **Single-file installers**: `.deb` (Ubuntu), `.exe` / `.msi` (Windows), and `.dmg` (macOS)
 
 ## Installation (Ubuntu)
 
 ```bash
-sudo apt install "./PDF Merger_1.0_amd64.deb"
+sudo apt install "./PDF Merger_1.0.0_amd64.deb"
 ```
 
 > **Note:** Use `sudo apt install ./<file>.deb` rather than `dpkg -i` so system libraries (such as WebKitGTK) are resolved automatically if missing.
@@ -26,7 +27,7 @@ sudo apt install "./PDF Merger_1.0_amd64.deb"
 [`.github/workflows/release.yml`](.github/workflows/release.yml) automatically:
 
 1. Runs `cargo test -p pdf-core`
-2. Builds installers when you push a `v*` tag (e.g., `git tag v1.0 && git push --tags`) or trigger `workflow_dispatch`:
+2. Builds installers when you push a `v*` tag (e.g., `git tag v1.0.0 && git push --tags`) or trigger `workflow_dispatch`:
    - **Ubuntu**: `.deb`
    - **Windows**: `.exe` (NSIS) & `.msi`
    - **macOS**: `.dmg`
@@ -47,7 +48,8 @@ sudo apt install -y \
   libxdo-dev \
   libssl-dev \
   libayatana-appindicator3-dev \
-  librsvg2-dev
+  librsvg2-dev \
+  libnautilus-extension-dev
 ```
 
 ### 2. Install Rust & Tauri CLI
@@ -58,9 +60,10 @@ source "$HOME/.cargo/env"
 cargo install tauri-cli --version "^2"
 ```
 
-### 3. Build the `.deb` installer
+### 3. Build the Nautilus extension & `.deb` installer
 
 ```bash
+./nautilus-ext/build.sh
 cargo tauri build --bundles deb
 ```
 

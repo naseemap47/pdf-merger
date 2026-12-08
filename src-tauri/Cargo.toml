@@ -1,6 +1,6 @@
 [package]
 name = "pdf-merger"
-version = "1.0"
+version = "1.0.0"
 description = "Order and merge PDF files with drag-and-drop"
 authors = ["Naseem A P"]
 edition = "2021"
